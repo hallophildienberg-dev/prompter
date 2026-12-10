@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Prompter">
+<meta name="theme-color" content="#FAFAF9">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="preload" href="fonts/Outfit.ttf" as="font" type="font/ttf" crossorigin>
+<link rel="stylesheet" href="app.css">
+<title>Prompter · Phil Dienberg</title>
+</head>
+<body>
+<div id="app">
+
+  <!-- ===================== Bibliothek ===================== -->
+  <section id="view-library" class="view light active" aria-label="Texte">
+    <div class="scroll">
+      <header class="lib-head">
+        <img src="icons/logo-ink.png" class="lib-logo" alt="Logo Phil Dienberg">
+        <div class="kicker">Teleprompter</div>
+        <h1>Deine <span class="accent">Texte</span></h1>
+        <p class="lead">Text wählen, Kamera auf, sprechen.</p>
+      </header>
+
+      <div class="lib-actions">
+        <button class="btn primary" id="btn-new" type="button"><span data-icon="plus"></span>Neuer Text</button>
+        <button class="btn" id="btn-paste" type="button"><span data-icon="paste"></span>Einfügen</button>
+        <button class="btn" id="btn-import" type="button"><span data-icon="folder"></span>Dateien</button>
+        <input type="file" id="file-import" accept=".txt,.md,text/plain,text/markdown" multiple hidden>
+      </div>
+      <button class="sync-line" id="sync-line" type="button" hidden></button>
+
+      <div id="text-list" class="list"></div>
+
+      <div class="section-head">
+        <div class="kicker">Aufnahmen</div>
+        <span class="count" id="take-count"></span>
+      </div>
+      <div id="take-list" class="list"></div>
+      <p class="foot-note">Aufnahmen bleiben in der App, bis du sie löschst. Über „Sichern“ landen sie in der Fotos-App.</p>
+    </div>
+  </section>
+
+  <!-- ===================== Editor ===================== -->
+  <section id="view-editor" class="view light" aria-label="Text bearbeiten">
+    <header class="bar">
+      <button class="bar-btn" id="ed-back" type="button"><span data-icon="back"></span>Texte</button>
+      <button class="bar-btn danger" id="ed-delete" type="button">Löschen</button>
+    </header>
+    <div class="editor">
+      <input id="ed-title" class="ed-title" placeholder="Titel" autocomplete="off" enterkeyhint="next">
+      <div id="ed-meta" class="ed-meta"></div>
+      <textarea id="ed-body" placeholder="Sprechtext hier einfügen oder schreiben.&#10;&#10;Absätze mit Leerzeilen trennen. [Hinweise in eckigen Klammern] erscheinen im Prompter farbig."></textarea>
+    </div>
+    <div class="ed-foot">
+      <button class="btn primary big" id="ed-record" type="button"><span data-icon="camera"></span>Aufnehmen</button>
+    </div>
+  </section>
+
+  <!-- ===================== Studio ===================== -->
+  <section id="view-studio" class="view dark" aria-label="Aufnahme">
+    <div id="stage">
+      <div id="preview">
+        <video id="cam" playsinline muted autoplay></video>
+        <canvas id="fx"></canvas>
+        <div id="grid" class="grid"></div>
+        <div id="prompter">
+          <div class="pr-view" id="pr-view"><div class="pr-text" id="pr-text"></div></div>
+          <div class="pr-line" id="pr-line"></div>
+          <div class="pr-state" id="pr-state"></div>
+          <div class="pr-grip" id="pr-grip" title="Ziehen zum Verschieben"><span></span></div>
+          <div class="pr-resize" id="pr-resize" title="Ziehen für Höhe"></div>
+        </div>
+        <div id="countdown"></div>
+        <div id="cam-msg" hidden></div>
+      </div>
+    </div>
+
+    <div class="st-top">
+      <button class="round" id="st-close" type="button" aria-label="Schließen"><span data-icon="close"></span></button>
+      <div class="st-top-right">
+        <button class="chip-btn" id="st-format" type="button"></button>
+        <button class="round" id="st-light" type="button" aria-label="Licht"><span data-icon="bolt"></span></button>
+        <button class="round" id="st-flip" type="button" aria-label="Kamera wechseln"><span data-icon="flip"></span></button>
+      </div>
+    </div>
+
+    <div class="st-bottom">
+      <div class="zoom-row" id="zoom-row"></div>
+      <div class="rec-row">
+        <button class="round lg" id="st-prompter" type="button" aria-label="Prompter einstellen"><span data-icon="text"></span></button>
+        <button class="rec" id="st-rec" type="button" aria-label="Aufnahme starten"><span class="rec-core"></span></button>
+        <button class="round lg" id="st-look" type="button" aria-label="Bild und Licht"><span data-icon="sparkle"></span></button>
+      </div>
+      <div class="rec-info">
+        <span class="timer" id="st-timer">0:00</span>
+        <span class="meter" aria-hidden="true"><span id="meter-fill"></span><span id="meter-peak"></span></span>
+        <span class="remain" id="st-remain"></span>
+      </div>
+    </div>
+
+    <div class="scrim" id="scrim"></div>
+
+    <!-- Prompter-Einstellungen -->
+    <div class="sheet" id="sheet-prompter" role="dialog" aria-label="Prompter">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title"><span class="kicker">Prompter</span><button class="link" data-close type="button">Fertig</button></div>
+      <label class="ctl"><span class="ctl-l">Tempo</span><output id="o-wpm"></output>
+        <input type="range" id="r-wpm" min="70" max="240" step="5"></label>
+      <label class="ctl"><span class="ctl-l">Schriftgröße</span><output id="o-size"></output>
+        <input type="range" id="r-size" min="20" max="80" step="1"></label>
+      <label class="ctl"><span class="ctl-l">Feldhöhe</span><output id="o-height"></output>
+        <input type="range" id="r-height" min="14" max="80" step="1"></label>
+      <label class="ctl"><span class="ctl-l">Feldbreite</span><output id="o-width"></output>
+        <input type="range" id="r-width" min="50" max="100" step="1"></label>
+      <label class="ctl"><span class="ctl-l">Hintergrund</span><output id="o-bg"></output>
+        <input type="range" id="r-bg" min="0" max="95" step="5"></label>
+      <div class="ctl-row">
+        <span class="ctl-l">Countdown</span>
+        <div class="seg" id="seg-countdown">
+          <button type="button" data-v="0">Aus</button><button type="button" data-v="3">3 s</button><button type="button" data-v="5">5 s</button>
+        </div>
+      </div>
+      <div class="toggles">
+        <label class="tog"><input type="checkbox" id="t-auto"><span>Startet mit der Aufnahme</span></label>
+        <label class="tog"><input type="checkbox" id="t-mirror"><span>Text spiegeln (Prompter-Glas)</span></label>
+      </div>
+      <div class="sheet-actions">
+        <button class="btn ghost" id="pr-rewind" type="button"><span data-icon="rewind"></span>Zum Anfang</button>
+        <button class="btn ghost" id="pr-reset" type="button">Feld zurücksetzen</button>
+      </div>
+      <p class="hint">Tippen aufs Textfeld: Start und Pause. Wischen im Text: vor und zurück. Griff unten: Feld verschieben, rechte untere Ecke: Höhe.</p>
+    </div>
+
+    <!-- Format -->
+    <div class="sheet" id="sheet-format" role="dialog" aria-label="Format">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title"><span class="kicker">Format</span><button class="link" data-close type="button">Fertig</button></div>
+      <div class="ctl-row"><span class="ctl-l">Auflösung</span>
+        <div class="seg" id="seg-res"><button type="button" data-v="1080">HD</button><button type="button" data-v="1440">2K</button><button type="button" data-v="2160">4K</button></div>
+      </div>
+      <div class="ctl-row"><span class="ctl-l">Bildrate</span>
+        <div class="seg" id="seg-fps"><button type="button" data-v="24">24</button><button type="button" data-v="25">25</button><button type="button" data-v="30">30</button><button type="button" data-v="60">60</button></div>
+      </div>
+      <div class="ctl-row"><span class="ctl-l">Dynamik</span>
+        <div class="seg" id="seg-dyn"><button type="button" data-v="sdr" class="on">SDR</button><button type="button" data-v="hdr" class="off-na">HDR</button></div>
+      </div>
+      <div class="ctl-row"><span class="ctl-l">Raster</span>
+        <div class="seg" id="seg-grid"><button type="button" data-v="off">Aus</button><button type="button" data-v="thirds">Drittel</button><button type="button" data-v="reel">Reel</button></div>
+      </div>
+      <div class="ctl-row"><span class="ctl-l">Mikrofon</span>
+        <div class="seg" id="seg-mic"><button type="button" data-v="raw">Natürlich</button><button type="button" data-v="voice">Sprachfilter</button></div>
+      </div>
+      <div class="info-box" id="format-info"></div>
+    </div>
+
+    <!-- Bild & Licht -->
+    <div class="sheet" id="sheet-look" role="dialog" aria-label="Bild und Licht">
+      <div class="sheet-handle"></div>
+      <div class="sheet-title"><span class="kicker">Bild &amp; Licht</span><button class="link" data-close type="button">Fertig</button></div>
+      <div class="looks" id="looks"></div>
+      <label class="ctl"><span class="ctl-l">Helligkeit</span><output id="o-exp"></output>
+        <input type="range" id="r-exp" min="-1" max="1" step="0.05"></label>
+      <div class="ctl-row" id="row-ring"><span class="ctl-l">Frontlicht</span>
+        <div class="seg" id="seg-ring"><button type="button" data-v="off">Aus</button><button type="button" data-v="soft">Weich</button><button type="button" data-v="strong">Hell</button></div>
+      </div>
+      <div class="ctl-row" id="row-ringcolor"><span class="ctl-l">Lichtfarbe</span>
+        <div class="seg" id="seg-ringcolor"><button type="button" data-v="neutral">Neutral</button><button type="button" data-v="warm">Warm</button></div>
+      </div>
+      <div class="ctl-row" id="row-torch" hidden><span class="ctl-l">Taschenlampe</span>
+        <div class="seg" id="seg-torch"><button type="button" data-v="off">Aus</button><button type="button" data-v="on">An</button></div>
+      </div>
+      <p class="hint" id="look-hint"></p>
+    </div>
+  </section>
+
+  <!-- ===================== Review ===================== -->
+  <section id="view-review" class="view dark" aria-label="Aufnahme ansehen">
+    <header class="bar dark-bar">
+      <button class="bar-btn" id="rv-back" type="button"><span data-icon="back"></span>Zurück</button>
+      <span class="rv-title" id="rv-title"></span>
+      <span class="bar-spacer"></span>
+    </header>
+    <div class="rv-stage"><video id="rv-video" playsinline controls></video></div>
+    <div class="rv-meta" id="rv-meta"></div>
+    <div class="rv-actions">
+      <button class="btn ghost-dark icon-only" id="rv-delete" type="button" aria-label="Löschen"><span data-icon="trash"></span></button>
+      <button class="btn primary big" id="rv-save" type="button"><span data-icon="download"></span>In Fotos sichern</button>
+      <button class="btn ghost-dark" id="rv-again" type="button"><span data-icon="camera"></span>Neu</button>
+    </div>
+  </section>
+
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>
