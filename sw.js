@@ -1,5 +1,5 @@
 /* Offline-Cache für den Prompter. Bei jeder Änderung VERSION hochzählen. */
-const VERSION = 'prompter-v1';
+const VERSION = 'prompter-v2';
 const SHELL = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest', 'fonts/Outfit.ttf',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/logo-ink.png'];
 

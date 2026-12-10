@@ -320,3 +320,14 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 24px;
 @media (prefers-reduced-motion: reduce) {
   * { transition-duration: .01s !important; animation-duration: .01s !important; }
 }
+
+/* Breite Bildschirme (Mac, iPad): App mittig in Handy-Breite */
+@media (min-width: 700px) {
+  .view.light > .scroll > *, .view.light > .bar, .view.light > .editor, .view.light > .ed-foot { width: 100%; max-width: 560px; margin-left: auto; margin-right: auto; }
+  .view.light > .scroll { display: flex; flex-direction: column; }
+  #view-studio #stage { left: 50%; width: min(100%, calc(100vh * 9 / 16)); transform: translateX(-50%); }
+  .st-top, .st-bottom, .sheet { left: 50%; right: auto; width: min(100%, calc(100vh * 9 / 16)); transform: translateX(-50%); }
+  .sheet { transform: translate(-50%, 105%); }
+  .sheet.open { transform: translate(-50%, 0); }
+  .rv-stage, .rv-meta, .rv-actions { width: 100%; max-width: 560px; margin-left: auto; margin-right: auto; }
+}
