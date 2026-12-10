@@ -112,10 +112,99 @@
   }
 
   let toastT = 0;
-  function toast(msg, ms = 2600) {
+  function toast(msg, ms = 2600, actionLabel, onAction) {
     const el = $('#toast');
-    el.textContent = msg; el.classList.add('show');
+    el.innerHTML = '';
+    const s = document.createElement('span'); s.textContent = msg; el.appendChild(s);
+    el.classList.toggle('has-action', !!actionLabel);
+    if (actionLabel) {
+      const b = document.createElement('button'); b.type = 'button'; b.textContent = actionLabel;
+      b.addEventListener('click', () => { el.classList.remove('show'); clearTimeout(toastT); onAction(); });
+      el.appendChild(b);
+    }
+    el.classList.add('show');
     clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), ms);
+  }
+
+  /* Nach links wischen zum Löschen, wie in Mail. Kurz wischen: Löschen-Knopf, weit wischen: sofort löschen. */
+  let closeOpenSwipe = null;
+  function makeSwipe(card, onDelete) {
+    const wrap = document.createElement('div'); wrap.className = 'swipe';
+    const del = document.createElement('button'); del.type = 'button'; del.className = 'swipe-del';
+    del.innerHTML = '<span data-icon="trash"></span>Löschen';
+    wrap.append(del, card);
+    let g = null, x = 0;
+    const set = (v, anim) => {
+      x = v;
+      card.style.transition = anim ? 'transform .26s cubic-bezier(.2,.7,.2,1)' : 'none';
+      card.style.transform = v ? `translate3d(${v}px,0,0)` : '';
+      del.style.opacity = v < -4 ? '1' : '0';
+      if (v < 0) card.dataset.block = '1';
+    };
+    const close = () => { set(0, true); setTimeout(() => { if (x === 0) delete card.dataset.block; }, 60); if (closeOpenSwipe === close) closeOpenSwipe = null; };
+    card._closeSwipe = close;
+    const remove = () => {
+      set(-wrap.clientWidth - 20, true);
+      wrap.style.transition = 'height .24s cubic-bezier(.2,.7,.2,1) .16s, opacity .2s .16s';
+      wrap.style.height = wrap.offsetHeight + 'px';
+      requestAnimationFrame(() => { wrap.style.height = '0px'; wrap.style.opacity = '0'; });
+      setTimeout(onDelete, 420);
+    };
+    card.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (closeOpenSwipe && closeOpenSwipe !== close) closeOpenSwipe();
+      g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, start: x, mode: null };
+    });
+    card.addEventListener('pointermove', e => {
+      if (!g || e.pointerId !== g.id) return;
+      const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+      if (!g.mode) {
+        if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy) * 1.2) { g.mode = 'h'; try { card.setPointerCapture(e.pointerId); } catch { /* */ } }
+        else if (Math.abs(dy) > 8) g.mode = 'v';
+      }
+      if (g.mode === 'h') {
+        let v = Math.min(0, g.start + dx);
+        if (v > -8 && dx > 0) v = Math.min(0, v);
+        set(Math.max(v, -wrap.clientWidth), false);
+      }
+    });
+    const end = e => {
+      if (!g || e.pointerId !== g.id) return;
+      const wasH = g.mode === 'h'; g = null;
+      if (!wasH) return;
+      card.dataset.block = '1';
+      const w = wrap.clientWidth;
+      if (x < -w * 0.5) remove();
+      else if (x < -48) { set(-104, true); closeOpenSwipe = close; }
+      else close();
+    };
+    card.addEventListener('pointerup', end);
+    card.addEventListener('pointercancel', end);
+    del.addEventListener('click', remove);
+    return wrap;
+  }
+  /* Klick auf eine Karte nur auswerten, wenn sie nicht gerade gewischt wurde */
+  const swipeBlocked = el => { if (!el.dataset.block) return false; if (el._closeSwipe) el._closeSwipe(); return true; };
+
+  function deleteText(t) {
+    const idx = texts.indexOf(t);
+    if (idx < 0) return;
+    texts.splice(idx, 1);
+    if (t.source === 'claude' && !deleted.includes(t.id)) { deleted.push(t.id); store.set('tp.deleted', deleted); }
+    saveTexts(); renderLibrary();
+    toast('Text gelöscht', 6000, 'Rückgängig', () => {
+      texts.splice(Math.min(idx, texts.length), 0, t);
+      deleted = deleted.filter(d => d !== t.id); store.set('tp.deleted', deleted);
+      saveTexts(); renderLibrary();
+    });
+  }
+  async function deleteTake(k) {
+    try { await DB.del(k.id); } catch { /* */ }
+    renderTakes();
+    toast(k.saved ? 'Aufnahme gelöscht' : 'Aufnahme gelöscht, war nicht gesichert', 7000, 'Rückgängig', async () => {
+      try { await DB.put(k); } catch { /* */ }
+      renderTakes();
+    });
   }
 
   /* ---------------- Ansichten ---------------- */
@@ -145,10 +234,11 @@
         `<span>${w} Wörter · ca. ${fmtDur(w / S.wpm * 60)} · ${fmtDate(t.updated)}</span>`;
       $('.card-prev', el).textContent = (t.body || '').replace(/\s+/g, ' ').slice(0, 160);
       el.addEventListener('click', e => {
+        if (swipeBlocked(el)) return;
         if (e.target.closest('.card-go')) openStudio(t.id, 'library');
         else openEditor(t.id);
       });
-      list.appendChild(el);
+      list.appendChild(makeSwipe(el, () => deleteText(t)));
     }
     paintIcons(list);
     renderTakes();
@@ -167,20 +257,19 @@
       const el = document.createElement('div');
       el.className = 'card take'; el.setAttribute('role', 'button');
       el.innerHTML = `<div class="take-thumb"></div><div class="card-main"><div class="card-title"></div><div class="card-sub"></div></div>
-        <div class="take-actions"><button class="mini clay" data-a="save" type="button" aria-label="In Fotos sichern"><span data-icon="download"></span></button>
-        <button class="mini" data-a="del" type="button" aria-label="Löschen"><span data-icon="trash"></span></button></div>`;
+        <div class="take-actions"><button class="mini clay" data-a="save" type="button" aria-label="In Fotos sichern"><span data-icon="download"></span></button></div>`;
       if (k.thumb) $('.take-thumb', el).style.backgroundImage = `url(${k.thumb})`;
       $('.card-title', el).textContent = k.title;
       const when = new Date(k.created).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
       $('.card-sub', el).innerHTML = (k.saved ? '<span class="badge">Gesichert</span>' : '') +
         `<span>Take ${k.n || 1} · ${when}</span><span>${fmtDur(k.duration)} · ${takeFormat(k)} · ${fmtMB(k.size)}</span>`;
       el.addEventListener('click', async e => {
+        if (swipeBlocked(el)) return;
         const a = e.target.closest('[data-a]');
         if (a && a.dataset.a === 'save') { e.stopPropagation(); await shareTake(k); renderTakes(); return; }
-        if (a && a.dataset.a === 'del') { e.stopPropagation(); if (confirm('Diese Aufnahme aus der App löschen?')) { await DB.del(k.id); renderTakes(); } return; }
         openReview(k, 'library');
       });
-      list.appendChild(el);
+      list.appendChild(makeSwipe(el, () => deleteTake(k)));
     }
     paintIcons(list);
   }
@@ -327,10 +416,7 @@
   $('#ed-back').addEventListener('click', () => { leaveEditor(); renderLibrary(); show('library'); });
   $('#ed-delete').addEventListener('click', () => {
     const t = getText(editId); if (!t) return;
-    if (!confirm('Diesen Text löschen?')) return;
-    texts = texts.filter(x => x !== t);
-    if (t.source === 'claude') { deleted.push(t.id); store.set('tp.deleted', deleted); }
-    saveTexts(); renderLibrary(); show('library');
+    show('library'); deleteText(t);
   });
   $('#ed-record').addEventListener('click', () => {
     leaveEditor();
@@ -931,10 +1017,9 @@
   $('#rv-back').addEventListener('click', () => { $('#rv-video').pause(); renderLibrary(); show('library'); });
   $('#rv-delete').addEventListener('click', async () => {
     if (!reviewTake) return;
-    if (!reviewTake.saved && !confirm('Aufnahme ist noch nicht gesichert. Trotzdem löschen?')) return;
     $('#rv-video').pause();
-    await DB.del(reviewTake.id).catch(() => {});
-    toast('Gelöscht');
+    const k = reviewTake;
+    await deleteTake(k);
     if (reviewTake.textId && getText(reviewTake.textId)) openStudio(reviewTake.textId, studioReturn);
     else { renderLibrary(); show('library'); }
   });
@@ -1055,7 +1140,7 @@
   }
 
   function updateRemain() {
-    $('#st-remain').textContent = P.nWords ? '−' + fmtDur(P.remaining()) : '';
+    $('#st-remain').textContent = P.nWords ? 'Text ' + fmtDur(P.remaining()) : '';
   }
 
   /* ---------------- Bildschirm wach halten ---------------- */
